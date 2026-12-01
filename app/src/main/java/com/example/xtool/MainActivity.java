@@ -434,4 +434,250 @@ public class MainActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
-        box.setOrient
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(18), dp(18), dp(14));
+        GradientDrawable boxBg = new GradientDrawable();
+        boxBg.setColor(DARK);
+        boxBg.setCornerRadius(dp(16));
+        box.setBackground(boxBg);
+        scroll.addView(box);
+
+        TextView header = new TextView(this);
+        header.setText("🔐  Session & Token Manager");
+        header.setTextColor(Color.parseColor("#3DDC84"));
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setTextSize(17);
+        header.setPadding(0, 0, 0, dp(16));
+        box.addView(header);
+
+        // ---- auth token section ----
+        LinearLayout tokenBox = sectionFrame(ORANGE);
+        TextView tokenTitle = new TextView(this);
+        tokenTitle.setText("⚡ EXTRACTED AUTH TOKEN (এই অ্যাপের সেশন)");
+        tokenTitle.setTextColor(ORANGE);
+        tokenTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tokenTitle.setTextSize(13);
+        tokenBox.addView(tokenTitle);
+
+        TextView tokenBody = new TextView(this);
+        tokenBody.setTextIsSelectable(true);
+        tokenBody.setTextSize(13);
+        tokenBody.setPadding(0, dp(10), 0, dp(4));
+        if (loggedIn) {
+            tokenBody.setText(authToken);
+            tokenBody.setTextColor(Color.WHITE);
+        } else {
+            tokenBody.setText("⚠️ auth_token পাওয়া যায়নি। আগে এই অ্যাপেই X-এ লগইন করো, অথবা নিচে কুকি পেস্ট করে ইম্পোর্ট করো।");
+            tokenBody.setTextColor(Color.parseColor("#FFC107"));
+        }
+        tokenBox.addView(tokenBody);
+        tokenBox.addView(actionButton("COPY TOKEN", ORANGE, () -> {
+            if (loggedIn) {
+                copy(authToken);
+                toast("Token copied");
+            } else {
+                toast("Token নেই, আগে লগইন করো");
+            }
+        }));
+        box.addView(tokenBox);
+        box.addView(gap(14));
+
+        // ---- full cookie section ----
+        LinearLayout cookieBox = sectionFrame(BLUE);
+        TextView cookieTitle = new TextView(this);
+        cookieTitle.setText("🌐 FULL CLEAN COOKIES");
+        cookieTitle.setTextColor(BLUE);
+        cookieTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        cookieTitle.setTextSize(13);
+        cookieBox.addView(cookieTitle);
+
+        TextView cookieBody = new TextView(this);
+        cookieBody.setTextIsSelectable(true);
+        cookieBody.setTextSize(12);
+        cookieBody.setTypeface(Typeface.MONOSPACE);
+        cookieBody.setPadding(0, dp(10), 0, dp(4));
+        cookieBody.setText(cookie == null || cookie.isEmpty() ? "কোনো কুকি পাওয়া যায়নি" : cookie);
+        cookieBody.setTextColor(Color.parseColor("#B0BEC5"));
+        cookieBox.addView(cookieBody);
+        cookieBox.addView(actionButton("COPY FULL COOKIES", BLUE, () -> {
+            copy(cookie == null ? "" : cookie);
+            toast("Cookies copied");
+        }));
+        box.addView(cookieBox);
+        box.addView(gap(18));
+
+        // ---- import section ----
+        TextView importTitle = new TextView(this);
+        importTitle.setText("⬇️ অন্য ব্রাউজার/অ্যাপ থেকে কপি করা কুকি এখানে বসাও");
+        importTitle.setTextColor(Color.parseColor("#9AA4B2"));
+        importTitle.setTextSize(13);
+        importTitle.setPadding(0, 0, 0, dp(8));
+        box.addView(importTitle);
+
+        final EditText input = new EditText(this);
+        input.setHint("auth_token=...; ct0=...");
+        input.setHintTextColor(Color.parseColor("#78848F"));
+        input.setTextColor(Color.WHITE);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setMinLines(3);
+        input.setGravity(Gravity.TOP);
+        GradientDrawable inputBg = new GradientDrawable();
+        inputBg.setColor(Color.parseColor("#1E2732"));
+        inputBg.setCornerRadius(dp(10));
+        inputBg.setStroke(dp(1), Color.parseColor("#2F3B47"));
+        input.setBackground(inputBg);
+        input.setPadding(dp(12), dp(10), dp(12), dp(10));
+        box.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(gap(10));
+        box.addView(actionButton("IMPORT & RELOAD", GREEN,
+                () -> importCookies(input.getText().toString())));
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setView(scroll)
+                .setNegativeButton("Close", null)
+                .create();
+        dlg.show();
+        if (dlg.getWindow() != null) {
+            dlg.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
+    }
+
+    private void importCookies(String raw) {
+        CookieManager cm = CookieManager.getInstance();
+        int n = 0;
+        for (String part : raw.split("[;\\n]")) {
+            part = part.trim();
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            String kv = part.substring(0, eq).trim() + "=" + part.substring(eq + 1).trim();
+            String attrs = "; Domain=.x.com; Path=/; Secure; HttpOnly";
+            cm.setCookie("https://x.com", kv + attrs);
+            n++;
+        }
+        cm.flush();
+        toast(n + " cookies set");
+        web.loadUrl("https://x.com/home");
+    }
+
+    // ---------------------------------------------------------------- 2FA code generator
+
+    private void showTotpDialog() {
+        final SharedPreferences sp = getSharedPreferences("xtool", MODE_PRIVATE);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(10), dp(20), 0);
+
+        final EditText secret = new EditText(this);
+        secret.setHint("2FA secret key (Base32)");
+        secret.setSingleLine(true);
+        secret.setText(sp.getString("totp", ""));
+        box.addView(secret);
+
+        final TextView code = new TextView(this);
+        code.setTextSize(34);
+        code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        code.setGravity(Gravity.CENTER);
+        code.setPadding(0, dp(16), 0, dp(4));
+        box.addView(code);
+
+        final TextView timer = new TextView(this);
+        timer.setGravity(Gravity.CENTER);
+        box.addView(timer);
+
+        final String[] current = new String[]{""};
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            String sec = secret.getText().toString().trim();
+            if (sec.isEmpty()) {
+                current[0] = "";
+                code.setText("------");
+                timer.setText("");
+            } else {
+                try {
+                    String c = Totp.code(sec);
+                    current[0] = c;
+                    code.setText(c.substring(0, 3) + " " + c.substring(3));
+                    timer.setText(Totp.secondsLeft() + "s");
+                } catch (Exception e) {
+                    current[0] = "";
+                    code.setText("Invalid key");
+                    timer.setText("");
+                }
+            }
+            ui.postDelayed(tick[0], 1000);
+        };
+
+        TextView hint = new TextView(this);
+        hint.setText("এটা X-এর 2FA সেটিংস চালু করার বোতাম নয়। আগে X সেটিংসে (Settings → Security → Two-factor authentication) গিয়ে \"Authentication app\" চালু করো, ওরা যে গোপন কী (Base32 key) দেখাবে সেটা উপরে বসাও। তাহলে এখানেই প্রতি ৩০ সেকেন্ডে নতুন কোড দেখাবে।");
+        hint.setTextSize(12);
+        hint.setTextColor(Color.parseColor("#78848F"));
+        hint.setPadding(0, dp(4), 0, dp(10));
+        box.addView(hint, 1);
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("2FA Code")
+                .setView(box)
+                .setPositiveButton("Copy", (d, w) -> {
+                    if (!current[0].isEmpty()) {
+                        copy(current[0]);
+                        sp.edit().putString("totp", secret.getText().toString().trim()).apply();
+                        toast("Copied (key saved on this phone)");
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .create();
+        dlg.setOnDismissListener(d -> ui.removeCallbacks(tick[0]));
+        dlg.show();
+        tick[0].run();
+    }
+
+    // ---------------------------------------------------------------- Clear everything
+
+    private void confirmClear() {
+        new AlertDialog.Builder(this)
+                .setTitle("Clear cookies & data?")
+                .setMessage("You will be logged out of all accounts in this app.")
+                .setPositiveButton("Clear", (d, w) -> clearAll())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void clearAll() {
+        CookieManager.getInstance().removeAllCookies(null);
+        CookieManager.getInstance().flush();
+        WebStorage.getInstance().deleteAllData();
+        web.clearCache(true);
+        web.clearHistory();
+        toast("Cookies & data cleared");
+        web.loadUrl(HOME);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private void copy(String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("xtool", text));
+    }
+
+    private void toast(String m) {
+        Toast.makeText(this, m, Toast.LENGTH_SHORT).show();
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        CookieManager.getInstance().flush();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+}
