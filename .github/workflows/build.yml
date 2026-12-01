@@ -78,45 +78,52 @@ jobs:
 
               <application
                   android:allowBackup="false"
-                  android:icon="@drawable/ic_launcher"
-                  android:roundIcon="@drawable/ic_launcher"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
                   android:hardwareAccelerated="true"
                   android:label="Twitter Future"
                   android:usesCleartextTraffic="false"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
                   <activity
-                      android:name=".MainActivity"
+                      android:name=".SplashActivity"
                       android:exported="true"
-                      android:configChanges="orientation|screenSize|keyboardHidden"
-                      android:windowSoftInputMode="adjustResize">
+                      android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="false"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:windowSoftInputMode="adjustResize" />
               </application>
           </manifest>
           XEOF
-          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/drawable app/src/main/res/mipmap-nodpi app/src/main/res/mipmap-anydpi-v26 app/src/main/res/values
           cat > app/src/main/res/drawable/ic_launcher.xml <<'XEOF'
           <?xml version="1.0" encoding="utf-8"?>
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp"
-              android:height="108dp"
-              android:viewportWidth="108"
-              android:viewportHeight="108">
-              <path
-                  android:fillColor="#0F1419"
-                  android:pathData="M24,0 H84 A24,24 0 0 1 108,24 V84 A24,24 0 0 1 84,108 H24 A24,24 0 0 1 0,84 V24 A24,24 0 0 1 24,0 Z" />
-              <path
-                  android:fillColor="#1D9BF0"
-                  android:pathData="M28,32 L54,54 L28,76 L28,64 L40,54 L28,44 Z" />
-              <path
-                  android:fillColor="#FFFFFF"
-                  android:pathData="M52,32 L78,54 L52,76 L52,64 L64,54 L52,44 Z" />
-          </vector>
+          <bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/logo" />
           XEOF
+          cp app/src/main/res/drawable/ic_launcher.xml app/src/main/res/mipmap-nodpi/ic_launcher.xml
+          cat > app/src/main/res/values/colors.xml <<'XEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources><color name="ic_bg">#8C040E</color></resources>
+          XEOF
+          cat > app/src/main/res/drawable/ic_fg.xml <<'XEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/logo" android:inset="17%" />
+          XEOF
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'XEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg" />
+              <foreground android:drawable="@drawable/ic_fg" />
+          </adaptive-icon>
+          XEOF
+          cp app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
           mkdir -p app/src/main/java/com/example/xtool
           cat > app/src/main/java/com/example/xtool/Totp.java <<'XEOF'
           package com.example.xtool;
@@ -167,8 +174,11 @@ jobs:
               }
           }
           XEOF
-      - name: Check MainActivity exists
-        run: test -f app/src/main/java/com/example/xtool/MainActivity.java
+      - name: Check files exist
+        run: |
+          test -f app/src/main/java/com/example/xtool/MainActivity.java
+          test -f app/src/main/java/com/example/xtool/SplashActivity.java
+          test -f app/src/main/res/drawable-nodpi/logo.jpg
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
