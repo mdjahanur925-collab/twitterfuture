@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -38,6 +39,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
@@ -376,155 +378,60 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- Cookie import / export
 
-    private void showCookieDialog() {
-        final EditText input = new EditText(this);
-        input.setHint("auth_token=...; ct0=...");
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        input.setMinLines(4);
-        input.setGravity(Gravity.TOP);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Cookie")
-                .setMessage("Paste cookies (name=value; name2=value2) to log in, or copy the current session's cookies.")
-                .setView(input)
-                .setPositiveButton("Import & Reload", (d, w) -> importCookies(input.getText().toString()))
-                .setNeutralButton("Copy current", (d, w) -> {
-                    String c = CookieManager.getInstance().getCookie("https://x.com");
-                    copy(c == null ? "" : c);
-                    toast(c == null ? "No cookies yet" : "Copied");
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void importCookies(String raw) {
-        CookieManager cm = CookieManager.getInstance();
-        int n = 0;
-        for (String part : raw.split("[;\\n]")) {
-            part = part.trim();
-            int eq = part.indexOf('=');
-            if (eq <= 0) continue;
-            String kv = part.substring(0, eq).trim() + "=" + part.substring(eq + 1).trim();
-            String attrs = "; Domain=.x.com; Path=/; Secure; HttpOnly";
-            cm.setCookie("https://x.com", kv + attrs);
-            n++;
+    private String extractCookieValue(String cookieStr, String name) {
+        if (cookieStr == null) return null;
+        for (String part : cookieStr.split(";")) {
+            String p = part.trim();
+            if (p.startsWith(name + "=")) return p.substring(name.length() + 1);
         }
-        cm.flush();
-        toast(n + " cookies set");
-        web.loadUrl("https://x.com/home");
+        return null;
     }
 
-    // ---------------------------------------------------------------- 2FA code generator
+    private LinearLayout sectionFrame(int accentColor) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(14), dp(14), dp(14), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.parseColor("#141D26"));
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), accentColor);
+        l.setBackground(bg);
+        return l;
+    }
 
-    private void showTotpDialog() {
-        final SharedPreferences sp = getSharedPreferences("xtool", MODE_PRIVATE);
+    private TextView actionButton(String text, int color, Runnable onClick) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(Color.WHITE);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(13);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(12), 0, dp(12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(10));
+        t.setBackground(bg);
+        t.setOnClickListener(v -> onClick.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        t.setLayoutParams(lp);
+        return t;
+    }
 
+    private View gap(int heightDp) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(0, dp(heightDp)));
+        return v;
+    }
+
+    private void showCookieDialog() {
+        final String cookie = CookieManager.getInstance().getCookie("https://x.com");
+        final String authToken = extractCookieValue(cookie, "auth_token");
+        final boolean loggedIn = authToken != null && !authToken.isEmpty();
+        final int ORANGE = Color.parseColor("#FF9800");
+        final int GREEN = Color.parseColor("#2E7D32");
+
+        ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(10), dp(20), 0);
-
-        final EditText secret = new EditText(this);
-        secret.setHint("2FA secret key (Base32)");
-        secret.setSingleLine(true);
-        secret.setText(sp.getString("totp", ""));
-        box.addView(secret);
-
-        final TextView code = new TextView(this);
-        code.setTextSize(34);
-        code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        code.setGravity(Gravity.CENTER);
-        code.setPadding(0, dp(16), 0, dp(4));
-        box.addView(code);
-
-        final TextView timer = new TextView(this);
-        timer.setGravity(Gravity.CENTER);
-        box.addView(timer);
-
-        final String[] current = new String[]{""};
-        final Runnable[] tick = new Runnable[1];
-        tick[0] = () -> {
-            String sec = secret.getText().toString().trim();
-            if (sec.isEmpty()) {
-                current[0] = "";
-                code.setText("------");
-                timer.setText("");
-            } else {
-                try {
-                    String c = Totp.code(sec);
-                    current[0] = c;
-                    code.setText(c.substring(0, 3) + " " + c.substring(3));
-                    timer.setText(Totp.secondsLeft() + "s");
-                } catch (Exception e) {
-                    current[0] = "";
-                    code.setText("Invalid key");
-                    timer.setText("");
-                }
-            }
-            ui.postDelayed(tick[0], 1000);
-        };
-
-        AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("2FA Code")
-                .setView(box)
-                .setPositiveButton("Copy", (d, w) -> {
-                    if (!current[0].isEmpty()) {
-                        copy(current[0]);
-                        sp.edit().putString("totp", secret.getText().toString().trim()).apply();
-                        toast("Copied (key saved on this phone)");
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .create();
-        dlg.setOnDismissListener(d -> ui.removeCallbacks(tick[0]));
-        dlg.show();
-        tick[0].run();
-    }
-
-    // ---------------------------------------------------------------- Clear everything
-
-    private void confirmClear() {
-        new AlertDialog.Builder(this)
-                .setTitle("Clear cookies & data?")
-                .setMessage("You will be logged out of all accounts in this app.")
-                .setPositiveButton("Clear", (d, w) -> clearAll())
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void clearAll() {
-        CookieManager.getInstance().removeAllCookies(null);
-        CookieManager.getInstance().flush();
-        WebStorage.getInstance().deleteAllData();
-        web.clearCache(true);
-        web.clearHistory();
-        toast("Cookies & data cleared");
-        web.loadUrl(HOME);
-    }
-
-    // ---------------------------------------------------------------- helpers
-
-    private void copy(String text) {
-        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        cm.setPrimaryClip(ClipData.newPlainText("xtool", text));
-    }
-
-    private void toast(String m) {
-        Toast.makeText(this, m, Toast.LENGTH_SHORT).show();
-    }
-
-    private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density);
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        CookieManager.getInstance().flush();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
-    }
-}
+        box.setOrient
