@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
 
         bar.addView(pill("2FA", v -> showTotpDialog()));
         bar.addView(pill("Cookie", v -> showCookieDialog()));
-        final TextView more = pill("\u22EE", null);
+        final TextView more = pill("⋮", null);
         more.setOnClickListener(v -> showMenu(more));
         bar.addView(more);
         return bar;
@@ -208,6 +208,10 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setSupportZoom(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
 
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
