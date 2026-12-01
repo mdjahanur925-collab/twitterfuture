@@ -1,0 +1,361 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.2
+      - name: Create project files
+        run: |
+          cat > settings.gradle <<'XEOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "XTool"
+          include ':app'
+          XEOF
+          cat > build.gradle <<'XEOF'
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+          }
+          XEOF
+          cat > gradle.properties <<'XEOF'
+          org.gradle.jvmargs=-Xmx2048m
+          android.useAndroidX=false
+          XEOF
+          mkdir -p app
+          cat > app/build.gradle <<'XEOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.example.xtool'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.example.xtool"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          XEOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'XEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:allowBackup="false"
+                  android:label="Twitter Future"
+                  android:usesCleartextTraffic="false"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          XEOF
+          mkdir -p app/src/main/java/com/example/xtool
+          cat > app/src/main/java/com/example/xtool/Totp.java <<'XEOF'
+          package com.example.xtool;
+
+          import java.nio.ByteBuffer;
+          import javax.crypto.Mac;
+          import javax.crypto.spec.SecretKeySpec;
+
+          /** Standard RFC 6238 TOTP (SHA-1, 30s, 6 digits) - same as Google Authenticator. */
+          public class Totp {
+
+              public static String code(String base32Secret) throws Exception {
+                  byte[] key = base32(base32Secret);
+                  long step = System.currentTimeMillis() / 1000L / 30L;
+                  byte[] msg = ByteBuffer.allocate(8).putLong(step).array();
+                  Mac mac = Mac.getInstance("HmacSHA1");
+                  mac.init(new SecretKeySpec(key, "HmacSHA1"));
+                  byte[] h = mac.doFinal(msg);
+                  int o = h[h.length - 1] & 0x0f;
+                  int bin = ((h[o] & 0x7f) << 24) | ((h[o + 1] & 0xff) << 16)
+                          | ((h[o + 2] & 0xff) << 8) | (h[o + 3] & 0xff);
+                  return String.format("%06d", bin % 1000000);
+              }
+
+              public static int secondsLeft() {
+                  return 30 - (int) ((System.currentTimeMillis() / 1000L) % 30L);
+              }
+
+              private static byte[] base32(String s) {
+                  s = s.replace(" ", "").replace("-", "").replace("=", "").toUpperCase();
+                  String alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+                  ByteBuffer out = ByteBuffer.allocate(s.length() * 5 / 8 + 1);
+                  int buffer = 0, bits = 0;
+                  for (char c : s.toCharArray()) {
+                      int v = alpha.indexOf(c);
+                      if (v < 0) throw new IllegalArgumentException("Invalid secret");
+                      buffer = (buffer << 5) | v;
+                      bits += 5;
+                      if (bits >= 8) {
+                          out.put((byte) ((buffer >> (bits - 8)) & 0xff));
+                          bits -= 8;
+                      }
+                  }
+                  byte[] res = new byte[out.position()];
+                  out.flip();
+                  out.get(res);
+                  return res;
+              }
+          }
+          XEOF
+          mkdir -p app/src/main/java/com/example/xtool
+          cat > app/src/main/java/com/example/xtool/MainActivity.java <<'XEOF'
+          package com.example.xtool;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.text.InputType;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.webkit.CookieManager;
+          import android.webkit.WebSettings;
+          import android.webkit.WebStorage;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
+          import android.widget.Switch;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          public class MainActivity extends Activity {
+
+              private static final String HOME = "https://x.com/i/flow/login";
+              private static final String MOBILE_UA = null; // null = WebView default
+              private static final String DESKTOP_UA =
+                      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                              + "Chrome/124.0.0.0 Safari/537.36";
+
+              private WebView web;
+              private final Handler ui = new Handler(Looper.getMainLooper());
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+
+                  // ---- Top toolbar ----
+                  LinearLayout bar = new LinearLayout(this);
+                  bar.setOrientation(LinearLayout.HORIZONTAL);
+                  bar.setGravity(Gravity.CENTER_VERTICAL);
+                  bar.setBackgroundColor(Color.parseColor("#F5F5F5"));
+                  bar.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+                  Switch desktop = new Switch(this);
+                  desktop.setOnCheckedChangeListener((b, on) -> {
+                      web.getSettings().setUserAgentString(on ? DESKTOP_UA : MOBILE_UA);
+                      web.reload();
+                  });
+                  bar.addView(desktop, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                  bar.addView(barButton("X", v -> web.loadUrl(HOME)));
+                  bar.addView(barButton("2FA", v -> showTotpDialog()));
+                  bar.addView(barButton("Cookie", v -> showCookieDialog()));
+                  bar.addView(barButton("Clear", v -> clearAll()));
+                  root.addView(bar);
+
+                  // ---- WebView ----
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setLoadWithOverviewMode(true);
+                  s.setUseWideViewPort(true);
+                  CookieManager.getInstance().setAcceptCookie(true);
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+                  web.setWebViewClient(new WebViewClient());
+                  root.addView(web, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+                  setContentView(root);
+                  web.loadUrl(HOME);
+              }
+
+              // ---------- Cookie import / export ----------
+              private void showCookieDialog() {
+                  final EditText input = new EditText(this);
+                  input.setHint("auth_token=...; ct0=...");
+                  input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+                  input.setMinLines(4);
+                  input.setGravity(Gravity.TOP);
+
+                  new AlertDialog.Builder(this)
+                          .setTitle("Cookie")
+                          .setMessage("Paste cookies (name=value; name2=value2) to log in, or copy the current session's cookies.")
+                          .setView(input)
+                          .setPositiveButton("Import & Reload", (d, w) -> importCookies(input.getText().toString()))
+                          .setNeutralButton("Copy current", (d, w) -> {
+                              String c = CookieManager.getInstance().getCookie("https://x.com");
+                              copy(c == null ? "" : c);
+                              toast(c == null ? "No cookies yet" : "Copied");
+                          })
+                          .setNegativeButton("Cancel", null)
+                          .show();
+              }
+
+              private void importCookies(String raw) {
+                  CookieManager cm = CookieManager.getInstance();
+                  int n = 0;
+                  for (String part : raw.split("[;\\n]")) {
+                      part = part.trim();
+                      int eq = part.indexOf('=');
+                      if (eq <= 0) continue;
+                      String kv = part.substring(0, eq).trim() + "=" + part.substring(eq + 1).trim();
+                      String attrs = "; Domain=.x.com; Path=/; Secure; HttpOnly";
+                      cm.setCookie("https://x.com", kv + attrs);
+                      n++;
+                  }
+                  cm.flush();
+                  toast(n + " cookies set");
+                  web.loadUrl("https://x.com/home");
+              }
+
+              // ---------- 2FA code generator ----------
+              private void showTotpDialog() {
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding(dp(20), dp(10), dp(20), 0);
+
+                  final EditText secret = new EditText(this);
+                  secret.setHint("2FA secret key (Base32)");
+                  secret.setSingleLine(true);
+                  box.addView(secret);
+
+                  final TextView code = new TextView(this);
+                  code.setTextSize(32);
+                  code.setGravity(Gravity.CENTER);
+                  code.setPadding(0, dp(16), 0, dp(4));
+                  box.addView(code);
+
+                  final TextView timer = new TextView(this);
+                  timer.setGravity(Gravity.CENTER);
+                  box.addView(timer);
+
+                  final Runnable[] tick = new Runnable[1];
+                  tick[0] = () -> {
+                      String sec = secret.getText().toString().trim();
+                      if (sec.isEmpty()) {
+                          code.setText("------");
+                          timer.setText("");
+                      } else {
+                          try {
+                              code.setText(Totp.code(sec));
+                              timer.setText(Totp.secondsLeft() + "s");
+                          } catch (Exception e) {
+                              code.setText("Invalid key");
+                              timer.setText("");
+                          }
+                      }
+                      ui.postDelayed(tick[0], 1000);
+                  };
+
+                  AlertDialog dlg = new AlertDialog.Builder(this)
+                          .setTitle("2FA Code")
+                          .setView(box)
+                          .setPositiveButton("Copy", (d, w) -> {
+                              String c = code.getText().toString();
+                              if (c.matches("\\d{6}")) { copy(c); toast("Copied"); }
+                          })
+                          .setNegativeButton("Close", null)
+                          .create();
+                  dlg.setOnDismissListener(d -> ui.removeCallbacks(tick[0]));
+                  dlg.show();
+                  tick[0].run();
+              }
+
+              // ---------- Clear everything ----------
+              private void clearAll() {
+                  CookieManager.getInstance().removeAllCookies(null);
+                  CookieManager.getInstance().flush();
+                  WebStorage.getInstance().deleteAllData();
+                  web.clearCache(true);
+                  web.clearHistory();
+                  toast("Cookies & data cleared");
+                  web.loadUrl(HOME);
+              }
+
+              // ---------- helpers ----------
+              private Button barButton(String text, View.OnClickListener l) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setAllCaps(false);
+                  b.setOnClickListener(l);
+                  b.setMinWidth(0);
+                  b.setMinimumWidth(0);
+                  return b;
+              }
+
+              private void copy(String text) {
+                  ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                  cm.setPrimaryClip(ClipData.newPlainText("xtool", text));
+              }
+
+              private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }
+
+              private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+              }
+          }
+          XEOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TwitterFuture-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
